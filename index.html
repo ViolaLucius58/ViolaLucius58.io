@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>访客进入方式检测</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .result {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 4px solid #007cba;
+            background-color: #f9f9f9;
+        }
+        .method {
+            display: inline-block;
+            padding: 8px 16px;
+            margin: 5px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .method.qr { background-color: #4CAF50; color: white; }
+        .method.longpress { background-color: #FF9800; color: white; }
+        .method.link { background-color: #2196F3; color: white; }
+        .method.unknown { background-color: #9E9E9E; color: white; }
+        .details {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f0f0f0;
+            border-radius: 5px;
+            font-size: 12px;
+        }
+        .details h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        .details pre {
+            background-color: #fff;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 访客进入方式检测</h1>
+        <div id="detectionResult">
+            <p>正在检测进入方式...</p>
+        </div>
+        <div class="details">
+            <h3>📊 技术详情</h3>
+            <div id="technicalDetails"></div>
+        </div>
+    </div>
+
+    <script>
+        function detectEntryMethod() {
+            const result = document.getElementById('detectionResult');
+            const details = document.getElementById('technicalDetails');
+
+            // 收集各种检测信息
+            const detectionData = {
+                url: window.location.href,
+                referrer: document.referrer,
+                userAgent: navigator.userAgent,
+                timestamp: new Date().toISOString(),
+                screen: {
+                    width: screen.width,
+                    height: screen.height
+                },
+                window: {
+                    width: window.innerWidth,
+                    height: window.innerHeight
+                },
+                urlParams: new URLSearchParams(window.location.search),
+                hash: window.location.hash,
+                localStorage: {},
+                sessionStorage: {}
+            };
+
+            // 检查本地存储中是否有标记
+            try {
+                detectionData.localStorage.entrySource = localStorage.getItem('entrySource');
+                detectionData.localStorage.entryTimestamp = localStorage.getItem('entryTimestamp');
+                detectionData.sessionStorage.entrySource = sessionStorage.getItem('entrySource');
+            } catch (e) {
+                console.log('无法访问本地存储');
+            }
+
+            // 分析进入方式
+            let entryMethod = 'unknown';
+            let confidence = 'low';
+            let reasoning = [];
+
+            // 1. 检查URL参数
+            const fromParam = detectionData.urlParams.get('from');
+            const sceneParam = detectionData.urlParams.get('scene');
+            const qrCode = detectionData.urlParams.get('qr');
+
+            if (qrCode || fromParam === 'qrcode' || sceneParam === 'qrcode') {
+                entryMethod = 'qr';
+                confidence = 'high';
+                reasoning.push('URL参数包含二维码相关标识');
+            }
+
+            // 2. 检查微信相关参数
+            if (fromParam === 'singlemessage' || fromParam === 'groupmessage') {
+                entryMethod = 'link';
+                confidence = 'high';
+                reasoning.push('来自微信分享消息');
+            }
+
+            // 3. 检查referer
+            if (document.referrer) {
+                const referrerDomain = new URL(document.referrer).hostname;
+                if (referrerDomain.includes('weixin') || referrerDomain.includes('mp.weixin')) {
+                    entryMethod = 'link';
+                    confidence = 'medium';
+                    reasoning.push('来自微信相关页面');
+                }
+            }
+
+            // 4. 检查是否为首次访问（长按识别二维码通常没有referer）
+            if (!document.referrer && !qrCode && !fromParam) {
+                entryMethod = 'longpress';
+                confidence = 'medium';
+                reasoning.push('无referer且无URL参数，可能是长按识别');
+            }
+
+            // 5. 检查微信环境
+            const isWeChat = /micromessenger/i.test(navigator.userAgent);
+            if (isWeChat) {
+                reasoning.push('微信环境');
+            } else {
+                reasoning.push('非微信环境');
+            }
+
+            // 6. 检查是否有特定的扫码标识
+            if (window.location.hash.includes('qr') || window.location.hash.includes('scan')) {
+                entryMethod = 'qr';
+                confidence = 'high';
+                reasoning.push('URL包含扫码标识');
+            }
+
+            // 保存进入信息到本地存储
+            try {
+                localStorage.setItem('entrySource', entryMethod);
+                localStorage.setItem('entryTimestamp', detectionData.timestamp);
+                sessionStorage.setItem('entrySource', entryMethod);
+            } catch (e) {
+                console.log('无法保存到本地存储');
+            }
+
+            // 显示结果
+            displayResult(entryMethod, confidence, reasoning, detectionData, details);
+        }
+
+        function displayResult(method, confidence, reasoning, data, detailsElement) {
+            const resultDiv = document.getElementById('detectionResult');
+
+            const methodNames = {
+                'qr': '扫码进入',
+                'longpress': '长按识别二维码',
+                'link': '点击链接进入',
+                'unknown': '未知方式'
+            };
+
+            const confidenceColors = {
+                'high': '#4CAF50',
+                'medium': '#FF9800',
+                'low': '#9E9E9E'
+            };
+
+            resultDiv.innerHTML = `
+                <h2>检测结果</h2>
+                <div style="margin: 20px 0;">
+                    <span class="method ${method}">${methodNames[method]}</span>
+                    <span style="margin-left: 15px; color: ${confidenceColors[confidence]};">
+                        置信度: ${confidence === 'high' ? '高' : confidence === 'medium' ? '中' : '低'}
+                    </span>
+                </div>
+                <h3>判断依据:</h3>
+                <ul>
+                    ${reasoning.map(r => `<li>${r}</li>`).join('')}
+                </ul>
+            `;
+
+            // 显示技术详情
+            detailsElement.innerHTML = `
+                <h4>完整的检测数据:</h4>
+                <pre>${JSON.stringify(data, null, 2)}</pre>
+
+                <h4>检测逻辑说明:</h4>
+                <ul>
+                    <li><strong>扫码进入:</strong> URL包含qr参数、scene=qrcode等扫码标识</li>
+                    <li><strong>长按识别:</strong> 无referer、无URL参数，在微信环境中直接访问</li>
+                    <li><strong>点击链接:</strong> 有referer页面，或包含from=singlemessage等分享参数</li>
+                </ul>
+
+                <h4>测试方法:</h4>
+                <ol>
+                    <li>生成此页面的二维码，用微信扫码测试</li>
+                    <li>在微信中长按识别此页面的二维码图片</li>
+                    <li>通过微信聊天、朋友圈等链接点击进入</li>
+                    <li>在其他浏览器中直接访问测试</li>
+                </ol>
+            `;
+        }
+
+        // 页面加载完成后执行检测
+        document.addEventListener('DOMContentLoaded', detectEntryMethod);
+
+        // 监听页面可见性变化（用于检测从后台切换回来的情况）
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) {
+                console.log('页面变为可见，可以重新检测进入方式');
+            }
+        });
+    </script>
+</body>
+</html>
